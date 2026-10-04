@@ -1,0 +1,59 @@
+{
+  "project": "IoT Guardian",
+  "transport": "loopback HTTP",
+  "all_passed": true,
+  "scenarios": [
+    {
+      "scenario": "Authenticated sensor-a reading",
+      "expected_status": 201,
+      "actual_status": 201,
+      "passed": true
+    },
+    {
+      "scenario": "Identical request replay",
+      "expected_status": 409,
+      "actual_status": 409,
+      "passed": true
+    },
+    {
+      "scenario": "Tampered payload",
+      "expected_status": 401,
+      "actual_status": 401,
+      "passed": true
+    },
+    {
+      "scenario": "Expired request",
+      "expected_status": 401,
+      "actual_status": 401,
+      "passed": true
+    },
+    {
+      "scenario": "Sensor-a key impersonating sensor-b",
+      "expected_status": 401,
+      "actual_status": 401,
+      "passed": true
+    },
+    {
+      "scenario": "Authenticated sensor-b reading",
+      "expected_status": 201,
+      "actual_status": 201,
+      "passed": true
+    },
+    {
+      "scenario": "Out-of-range humidity",
+      "expected_status": 422,
+      "actual_status": 422,
+      "passed": true
+    },
+    {
+      "scenario": "Read sensor-a history",
+      "expected_status": 200,
+      "actual_status": 200,
+      "passed": true
+    },
+    {
+      "scenario": "Sensor-a sees only its own stored reading",
+      "passed": true
+    }
+  ]
+}
