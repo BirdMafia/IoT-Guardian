@@ -1,0 +1,22 @@
+[Unit]
+Description=Home Guardian sensor hub
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=guardian
+Group=guardian
+ExecStart=/opt/home-guardian/venv/bin/iot-guardian hub --data /var/lib/home-guardian --lan --secure-cookies
+Restart=on-failure
+RestartSec=5
+# Hardening
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/home-guardian
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

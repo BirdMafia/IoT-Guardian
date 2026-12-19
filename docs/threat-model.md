@@ -1,5 +1,26 @@
 # Threat model and deployment limits
 
+## Hub (protocol v2)
+
+The hub adds a dashboard, users and alerting on top of the lab below. What changed:
+
+| Threat | Control in the hub | Remaining limit |
+| --- | --- | --- |
+| Guessing a pairing code | 12-character one-time codes (~59 bits), 10-minute expiry, 5 failed attempts per minute per address, HTTPS-only pairing off-box | Someone who sees a fresh code on your screen can pair first; the dashboard then shows an unexpected sensor |
+| Stolen or retired sensor | Remove or re-pair revokes its key at once; nonces for that sensor are cleared | Readings it sent before removal stay in history |
+| Lost reply leading to duplicates | Per-event IDs with a unique constraint; retries are reported as duplicates | Event IDs come from the sensor, so a buggy sensor that reuses IDs loses readings |
+| Flooding the hub | Per-sensor and per-address rate limits, 16 KiB body cap, Uvicorn concurrency limit | No protection against a flood at the network level |
+| Dashboard password guessing | scrypt hashes, 5 sign-ins per minute per address, equal work for unknown users | No second factor yet; passkeys are planned |
+| Cross-site request forgery | Required custom request header plus SameSite=Strict cookies; no CORS is ever granted | Relies on browsers enforcing CORS preflight |
+| Script injection in the dashboard | All sensor names are escaped; Content Security Policy allows only the hub's own scripts and styles | |
+| Someone editing history to hide an event | Audit log rows are hash chained and SQLite triggers refuse updates and deletes; the dashboard verifies the chain | Anyone with write access to the database file can drop the triggers and rebuild the whole chain; for stronger guarantees ship the log off the box |
+| Snooping on the home network | Sensor traffic uses TLS checked against the hub's own CA; the dashboard only listens on loopback and is reached through an HTTPS proxy | The CA private key sits in the data folder; protect that folder |
+| Push or ntfy provider reading alerts | Web Push payloads are end-to-end encrypted to the phone | ntfy messages are visible to the ntfy server and to anyone who knows the topic name |
+
+The hub still holds every sensor key (HMAC is symmetric), so a compromised hub can forge any reading. A legitimate but faulty sensor can report false values; authentication proves who sent a reading, not that it is physically true.
+
+# The original lab (protocol v1)
+
 ## Scope
 
 An attacker may submit arbitrary requests, edit a captured payload, reuse accepted requests, or possess one device's key. The receiver, its key configuration, its database, and the host operating system are trusted. A legitimate device can submit false readings; message authentication cannot establish physical truth.

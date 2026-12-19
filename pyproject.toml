@@ -3,14 +3,25 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "iot-guardian-lab"
-version = "0.1.0"
-description = "Authenticated IoT telemetry with persistent replay protection and simulated devices"
+name = "iot-guardian"
+version = "0.2.0"
+description = "Secure, local-first home sensor hub: signed sensor readings, alerts and a phone dashboard"
+readme = "README.md"
+license = "MIT"
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+    "cryptography>=43",
+    "pywebpush>=2.0",
+    "segno>=1.6",
+]
 
 [project.scripts]
 iot-guardian = "iot_guardian.__main__:main"
 
 [tool.setuptools.packages.find]
 include = ["iot_guardian*"]
+
+[tool.setuptools.package-data]
+"iot_guardian.hub" = ["static/*"]
