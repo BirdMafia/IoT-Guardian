@@ -1,0 +1,87 @@
+{
+  "project": "Home Guardian hub",
+  "transport": "loopback HTTP",
+  "all_passed": true,
+  "scenarios": [
+    {
+      "scenario": "Wrong pairing code refused",
+      "passed": true
+    },
+    {
+      "scenario": "Sensor pairs with a one-time code",
+      "passed": true
+    },
+    {
+      "scenario": "Pairing code cannot be reused",
+      "passed": true
+    },
+    {
+      "scenario": "Signed events stored",
+      "passed": true
+    },
+    {
+      "scenario": "Retry after a lost reply is not stored twice",
+      "passed": true
+    },
+    {
+      "scenario": "Two hours of queued readings upload after an outage",
+      "passed": true
+    },
+    {
+      "scenario": "Replayed request refused",
+      "passed": true
+    },
+    {
+      "scenario": "Tampered request refused",
+      "passed": true
+    },
+    {
+      "scenario": "Old request refused",
+      "passed": true
+    },
+    {
+      "scenario": "Leak opens a critical alert",
+      "passed": true
+    },
+    {
+      "scenario": "Leak alert is sent to the phone once",
+      "passed": true
+    },
+    {
+      "scenario": "Repeated leak readings do not spam",
+      "passed": true
+    },
+    {
+      "scenario": "Silent sensor reported offline",
+      "passed": true
+    },
+    {
+      "scenario": "Offline alert clears when the sensor returns",
+      "passed": true
+    },
+    {
+      "scenario": "Removed sensor's key stops working",
+      "passed": true
+    },
+    {
+      "scenario": "Virtual house: garage freeze, kitchen leak and attacks detected",
+      "passed": true,
+      "detail": {
+        "open_alert_rules": [
+          "battery_low",
+          "leak",
+          "temp_low"
+        ],
+        "attacks": {
+          "replay": 409,
+          "tamper": 401,
+          "forged_identity": 401
+        }
+      }
+    },
+    {
+      "scenario": "Audit log hash chain intact",
+      "passed": true
+    }
+  ]
+}

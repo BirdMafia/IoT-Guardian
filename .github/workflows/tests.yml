@@ -11,11 +11,11 @@ permissions:
 jobs:
   test:
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 5
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
         python: ['3.12', '3.13']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -24,7 +24,52 @@ jobs:
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7
         with:
           python-version: ${{ matrix.python }}
-      - name: Run unit and HTTP integration tests
+      - name: Install
+        run: python -m pip install .
+      - name: Unit, HTTP, TLS and alert tests
         run: python -m unittest discover -s tests -v
-      - name: Run simulated-device demo
+      - name: Lab demo (protocol v1)
         run: python -m iot_guardian demo
+      - name: Hub demo (pairing, attacks, alerts, virtual house)
+        run: python -m iot_guardian hub-demo
+
+  single-file-build:
+    needs: test
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7
+        with:
+          python-version: '3.13'
+      - name: Build one-file app
+        shell: bash
+        run: |
+          python -m pip install . pyinstaller
+          pyinstaller --onefile --name iot-guardian --collect-data iot_guardian packaging/entry.py
+      - name: Smoke test the built app
+        shell: bash
+        run: ./dist/iot-guardian hub-demo
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iot-guardian-${{ runner.os }}
+          path: dist/iot-guardian*
+
+  docker:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Build image
+        run: docker build -t home-guardian:ci .
+      - name: Hub demo inside the container
+        run: docker run --rm home-guardian:ci hub-demo

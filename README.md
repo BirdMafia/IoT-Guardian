@@ -1,93 +1,98 @@
-# IoT Guardian
+# Home Guardian (working name)
 
 [![Tests](https://github.com/BirdMafia/IoT-Guardian/actions/workflows/tests.yml/badge.svg)](https://github.com/BirdMafia/IoT-Guardian/actions/workflows/tests.yml)
 
-An authenticated telemetry lab that accepts readings from simulated devices, rejects tampered or replayed requests, and stores readings in SQLite. It runs without physical sensors or third-party Python runtime dependencies.
+A secure, local-first home sensor hub. Cheap ESP32 sensors (water leak, temperature and humidity, door) send **signed** readings to a small hub that runs on a Raspberry Pi or on any Windows, Mac or Linux computer. You watch everything and get alerts from a phone dashboard that installs like an app on iPhone, Android and desktop. No cloud account is needed.
 
-This project explores a problem shared by embedded systems and cybersecurity: **how does a receiver establish which device sent a reading, whether the payload changed, and whether the request has already been accepted?**
+Most DIY sensor setups trust anything on the Wi-Fi. This hub proves every reading came from the right sensor, unchanged and not replayed, and it tells you when a sensor goes quiet instead of silently showing old numbers.
 
-## What works
+<p align="center">
+  <img src="docs/images/home.png" width="250" alt="Home screen with an urgent leak alert, away mode switch and sensors grouped by room">
+  <img src="docs/images/device.png" width="250" alt="Sensor detail with 24-hour temperature and humidity charts">
+  <img src="docs/images/pairing.png" width="250" alt="Adding a sensor with a one-time pairing code and QR code">
+</p>
 
-- Two simulated sensors with independently generated 256-bit keys
-- HMAC-SHA256 signing of the request identity, method, path, timestamp, nonce, and payload hash
-- Constant-time signature comparison and a 60-second freshness window
-- Persistent replay detection with transactional nonce registration
-- Device-scoped read access: devices retrieve only their own most recent 100 readings
-- Strict field validation, finite numbers, and a 4 KiB body limit
-- SQLite persistence and parameterized queries
-- Loopback-only plaintext transport; non-loopback listening requires TLS
-- HTTPS client certificate verification and disabled redirects
-- Unit and HTTP integration tests, plus a one-command demonstration
+> Status: **v0.2 software release.** The hub, dashboard, alerts and a full simulator work today and are tested on Windows, macOS and Linux. ESP32 firmware and real-hardware measurements come next (see [roadmap](#roadmap)).
 
-The receiver uses Python's standard-library HTTP server for a local learning lab. It is not a production deployment template. See [threat model and limitations](docs/threat-model.md).
+## Try it in one command
 
-## Quick demo
-
-Requires Python 3.12 or newer. Run from the repository root:
+Requires Python 3.12 or newer.
 
 ```bash
-python -m iot_guardian demo
+pip install .
+iot-guardian try
 ```
 
-On Windows, `py -3` can replace `python` if you installed Python with its launcher.
+This starts a throwaway hub with a simulated house and opens the dashboard, already signed in. Over the next minute you will see the garage cool past the freeze warning, the kitchen sink sensor detect water, the front door get left open, and an attacker's replayed, tampered and forged messages get refused. After about three minutes the silent basement sensor is reported offline. Everything is deleted when you press Ctrl+C.
 
-The demo starts a temporary local server, provisions fresh keys, submits requests, checks the responses, and cleans up. It exercises valid readings, replay, payload tampering, expired timestamps, identity spoofing, invalid sensor values, and isolation between devices. It prints a JSON report and exits nonzero if a check fails.
+For an automated check with a JSON report instead:
 
 ```bash
-python -m iot_guardian demo --output examples/demo-output.json
+iot-guardian hub-demo
 ```
 
-See the [sanitized example report](examples/demo-output.json). It contains no credentials. Tests and the report demonstrate the scenarios they cover; they do not establish comprehensive security assurance.
+## What it does
 
-## Run the receiver and simulator separately
+**Sensors and security**
+- Each sensor gets its own random 256-bit key through a one-time pairing code (typed in or scanned as a QR code). Codes expire after 10 minutes, work once, and failed guesses are rate limited.
+- Every request is signed with HMAC-SHA256 over the method, path, sensor ID, timestamp, a fresh nonce and the body hash. Replays, tampering, old requests and one sensor posing as another are refused.
+- Sensors queue readings while Wi-Fi is down and upload up to a week of backlog later. Every event has its own ID, so a retry after a lost reply is never stored twice.
+- Sensors on the home network talk to the hub over TLS. The hub creates its own local certificate authority on first start; sensors are given its certificate when they are set up.
+- Removing a sensor or re-pairing it revokes the old key immediately.
 
-Create local device credentials once:
+**Alerts**
+- Water detected (urgent), too cold (freeze risk), too hot, humid, battery low, door left open, door opened or motion while you are away, and sensor offline.
+- One open alert per sensor and problem, so a sensor reporting every minute cannot spam your phone.
+- Leak and away-mode alerts stay until someone marks them as seen, so a leak that dried up before anyone looked is still reported. Condition alerts clear on their own, with a small dead band so they do not flap.
+- Offline sensors are flagged and their values are greyed out as stale.
+
+**Dashboard and notifications**
+- Installable web app (PWA) served by the hub: home overview by room, alert inbox, history charts, sensor management, thresholds and away mode. Live updates without refreshing.
+- Phone push notifications (Web Push), plus [ntfy](https://ntfy.sh) as an alternative.
+- Password sign-in (scrypt hashed), sessions in HttpOnly SameSite cookies, CSRF protection, strict Content Security Policy, and sign-in rate limiting.
+- A tamper-evident audit log: every change is recorded in a hash chain that the database refuses to edit or delete, and the dashboard verifies the chain.
+
+## Run it for real
+
+The short version for a Raspberry Pi or Linux box:
 
 ```bash
-python -m iot_guardian init
+sudo ./deploy/install-linux.sh
+sudo -u guardian /opt/home-guardian/venv/bin/iot-guardian user YOURNAME --data /var/lib/home-guardian
+sudo tailscale serve --bg 8765     # phone access at home and away, with a real HTTPS certificate
 ```
 
-Credentials are saved in `.local/devices.json`, which is ignored by Git. Existing credentials are never overwritten by `init`.
-
-Start the receiver in terminal 1:
-
-```bash
-python -m iot_guardian serve
-```
-
-Use terminal 2 to submit readings and inspect stored history:
-
-```bash
-python -m iot_guardian simulate --device sensor-a --count 5
-python -m iot_guardian simulate --device sensor-b --count 5
-python -m iot_guardian read --device sensor-a
-```
-
-The default URL is `http://127.0.0.1:8765`. Press Ctrl+C in terminal 1 to stop the receiver. Restarting it keeps `.local/telemetry.db` and its replay records.
-
-To provision a different device set into a separate configuration:
-
-```bash
-python -m iot_guardian init --config .local/other-devices.json --devices greenhouse-1 greenhouse-2
-```
-
-Pass that `--config` path to the receiver and clients. Do not enroll a real device with the shared simulator configuration; distribute only its individual key.
+Windows, macOS, Docker and the phone setup are covered step by step in **[docs/setup.md](docs/setup.md)**.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    A[Simulated sensor A] -->|Signed requests| API[Telemetry receiver]
-    B[Simulated sensor B] -->|Signed requests| API
-    API --> Auth[Verify identity and payload]
-    Auth --> Validate[Validate reading]
-    Validate --> TX[Atomic nonce and data transaction]
-    TX --> DB[(SQLite)]
-    API -->|Device-scoped history| A
-    API -->|Device-scoped history| B
+    subgraph home[Home network]
+        S1[Leak sensor] -- signed events over TLS --> HUB
+        S2[Climate sensor] -- signed events over TLS --> HUB
+        S3[Door sensor] -- signed events over TLS --> HUB
+        HUB[Hub: FastAPI + SQLite] --> AL[Alert engine]
+    end
+    AL -- Web Push / ntfy --> PHONE[Phone]
+    PHONE -- dashboard over Tailscale HTTPS --> HUB
 ```
 
-GET requests authenticate and consume a nonce too, but do not contain a reading. HTTP is used only for the local demo; HTTPS is required by this implementation for remote device traffic.
+| Path | Purpose |
+| --- | --- |
+| `iot_guardian/hub/app.py` | Web service: sensor API, dashboard API, security headers, rate limits |
+| `iot_guardian/hub/protocol.py` | Protocol v2 event format and validation |
+| `iot_guardian/hub/db.py` | SQLite storage, pairing, sessions, hash-chained audit log |
+| `iot_guardian/hub/alerts.py` | Alert rules, de-duplication, offline detection, expiry |
+| `iot_guardian/hub/notify.py` | Retrying delivery to Web Push and ntfy |
+| `iot_guardian/hub/tls.py` | Local certificate authority for sensor TLS |
+| `iot_guardian/hub/device.py` | Sensor-side client (what the firmware does), with offline queue |
+| `iot_guardian/hub/simulator.py` | The virtual house used by `try` and the tests |
+| `iot_guardian/hub/static/` | The phone dashboard (no build step) |
+| `iot_guardian/security.py` | Request signing shared by v1 and v2 |
+| `iot_guardian/server.py`, `client.py` | The original v1 security lab (still runs, see below) |
+
+Read more: [protocol](docs/protocol.md) · [threat model](docs/threat-model.md) · [setup](docs/setup.md) · [hardware roadmap](docs/hardware-roadmap.md)
 
 ## Tests
 
@@ -95,33 +100,25 @@ GET requests authenticate and consume a nonce too, but do not contain a reading.
 python -m unittest discover -s tests -v
 ```
 
-The initial suite contains 17 test methods, including concurrent replay attempts, replay after storage reinitialization, and CLI provisioning/simulation/history. GitHub Actions runs the tests and demo on Windows and Linux with Python 3.12 and 3.13.
+The suite covers protocol validation, pairing expiry and reuse, idempotent ingest, every alert rule, dashboard sign-in, CSRF refusal, rate limits, key rotation and revocation, TLS verification against the local CA, the audit chain, and the original v1 lab. GitHub Actions runs it on Windows, macOS and Linux with Python 3.12 and 3.13, builds single-file apps for all three systems and smoke-tests each one, and builds the Docker image.
 
-## Repository guide
+## The original security lab (protocol v1)
 
-| Path | Purpose |
-| --- | --- |
-| `iot_guardian/security.py` | Versioned signing and authentication |
-| `iot_guardian/storage.py` | Atomic replay detection and persistence |
-| `iot_guardian/server.py` | HTTP adapter and payload validation |
-| `iot_guardian/client.py` | Signed client and transport restrictions |
-| `iot_guardian/config.py` | Local key provisioning |
-| `iot_guardian/demo.py` | End-to-end demonstration |
-| `tests/` | Security behavior and integration checks |
-| `docs/protocol.md` | Wire format and status codes |
-| `docs/threat-model.md` | Trust boundaries, tradeoffs, and limits |
-| `docs/hardware-roadmap.md` | Future ESP32/Raspberry Pi integration |
+This repository started as a small standard-library lab showing how a receiver can tell which device sent a reading, whether it changed, and whether it was replayed. That lab still works unchanged, and the hub accepts its v1 requests:
 
-## Engineering decisions
+```bash
+python -m iot_guardian demo
+python -m iot_guardian init && python -m iot_guardian serve
+python -m iot_guardian simulate --device sensor-a --count 5
+```
 
-**HMAC instead of a bearer token:** possession of the device key authenticates the exact request, rather than simply sending a reusable secret on every request. HMAC does not encrypt readings; transport confidentiality requires TLS.
+## Roadmap
 
-**SQLite instead of an in-memory nonce set:** a unique `(device, nonce)` constraint and one transaction prevent two concurrent duplicate submissions from both writing a reading. Persisting nonce state also preserves protection across receiver restarts.
-
-**No hardware dependency:** a simulator makes the security and storage behavior reproducible before firmware integration. Physical device integration remains future work.
-
-**Readable standard-library implementation:** request processing is explicit and has no runtime package installation step. A production service would use a hardened server and stronger operational controls.
+- **v0.3, real hardware:** ESP32 firmware (PlatformIO, C++) with cross-checked signature test vectors, deep sleep and an offline queue; wiring guides and parts lists; Home Assistant bridge over MQTT; published measurements of battery life, alert delay, missed and false alerts.
+- **v0.4, kits:** signed over-the-air firmware updates, 3D-printable cases, pre-flashed starter kits, an optional hosted relay for remote access, and email alerts.
 
 ## Development context
 
-Created as a new portfolio learning project with AI assistance. This repository makes no claims about commercial deployment, real sensor measurements, or independent security review. The demo data is synthetic. Use the tests and protocol documentation to explore the implementation and build your own hardware extension.
+Built as a portfolio project with AI assistance, growing out of the IoT Guardian security lab and the hardware experience from [DriveNAV](https://github.com/BirdMafia/DriveNAV). It has not had an independent security review, and all data in the demos is synthetic. See the [threat model](docs/threat-model.md) for what it does and does not protect against.
+
+MIT licensed.
